@@ -33,6 +33,53 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <script>
+    (() => {
+      let controller;
+      let stopTimer;
+      window.casinoStopNfc = () => {
+        clearTimeout(stopTimer);
+        stopTimer = null;
+        if (controller) controller.abort();
+        controller = null;
+      };
+      window.casinoStopNfcAfterTap = () => {
+        clearTimeout(stopTimer);
+        stopTimer = setTimeout(window.casinoStopNfc, 5000);
+      };
+      window.casinoStartNfc = async (onRead, onError) => {
+        if (!('NDEFReader' in window)) {
+          return 'NFC wird von diesem Browser nicht unterstützt. Verwende Chrome auf Android.';
+        }
+        window.casinoStopNfc();
+        const current = new AbortController();
+        controller = current;
+        try {
+          const reader = new NDEFReader();
+          reader.onreading = event => {
+            let token = '';
+            for (const record of event.message.records) {
+              if (record.recordType !== 'url') continue;
+              try {
+                const url = new URL(new TextDecoder().decode(record.data));
+                if (url.origin === location.origin) token = url.searchParams.get('tap') || '';
+              } catch (_) {}
+              if (token) break;
+            }
+            onRead(event.serialNumber || '', token);
+          };
+          reader.onreadingerror = () => onError('Die NFC-Karte konnte nicht gelesen werden.');
+          await reader.scan({signal: current.signal});
+          return '';
+        } catch (error) {
+          if (controller === current) controller = null;
+          if (error.name === 'AbortError') return '';
+          if (error.name === 'NotAllowedError') return 'NFC-Zugriff wurde nicht erlaubt.';
+          return 'NFC konnte nicht gestartet werden. Prüfe, ob NFC eingeschaltet ist.';
+        }
+      };
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
